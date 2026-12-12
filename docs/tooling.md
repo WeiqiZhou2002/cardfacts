@@ -67,7 +67,7 @@ Configure `CARDFACTS_STATE_DIR` to a directory outside the repository (default
 page text under version control and never modifies data or verification dates.
 
 Issuer policy is in `maintenance/issuer-domains.json`. Domains cover the named domain and its subdomains,
-with hostname-boundary matching. All seven catalog issuer brands remain `manual_only` pending website terms
+with hostname-boundary matching. All catalog issuer brands remain `manual_only` pending website terms
 review. Record the review in `automation_review` before removing an issuer from that list. This setting
 does not make a claim about whether the issuer permits or prohibits automation.
 
@@ -155,12 +155,13 @@ rotation_days`), so a 7-day rotation repeats every 7 days. Failed attempts count
   oldest UTC check timestamp and source ID as the deterministic tie-breaker. `last_checked` is that UTC date,
   or `null`. Daily and change-report sources are eligible regardless of rotation age; an already checked
   source is later served from the fetcher's same-day cache.
-- Reverify takes only sources cited by `verified` versions that have not ended (`effective_to` is null
-  or on/after `as_of`) and were last verified at least 7 days before `as_of`, so a weekly run picks up
-  last week's re-verifications. Announced future versions qualify; ended versions never do. Entries have `reason: "reverify"`. Pending versions
-  do not qualify; `--change-report` is rejected in this mode. This command only plans the checks.
+- Reverify includes sources cited by verified payment networks and by verified versions that have not
+  ended (`effective_to` is null or on/after `as_of`). A check is due after exactly 7 days. Announced
+  future versions qualify. Pending values and ended versions do not. Entries have `reason: "reverify"`.
+  This command only plans the checks and rejects `--change-report` in this mode.
 - Eligible manual-only sources go to `manual_due`, never `queue`, and do not consume the budget or count
-  toward `deferred`. With the current seven manual-only issuers, the automatic queue is empty.
+  toward `deferred`. All issuers are currently manual-only in this tool, so the automatic queue is empty.
+  The private collector has its own issuer policy and schedule.
 - Plans have `format_version: 1`. Execution validates their shape, source identity, catalog URLs, issuer,
   products and uniqueness before any checks. It rechecks current manual-only policy; newly restricted
   entries move to `manual_due` without calling the fetcher. Regenerate plans after catalog changes.

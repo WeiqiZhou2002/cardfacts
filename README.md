@@ -6,9 +6,8 @@ checked.
 
 > **Status: Phase 4 in progress; draft data.** 149 cards (108 personal, 41 business), effective-dated terms,
 > full revision snapshots, a bilingual [wiki](https://weiqizhou2002.github.io/cardfacts/) with filters,
-> comparison and a review queue, a [JSON API](docs/api.md), and an intake for agent submissions. The
-> collection agent is not deployed yet. Each data change is published as a `catalog-*` release; all are
-> drafts so far.
+> comparison and a review queue, a [JSON API](docs/api.md), and an intake for agent submissions.
+> Each data change is published as a `catalog-*` release. All releases are drafts so far.
 
 ## Why
 
@@ -64,13 +63,16 @@ for source listing, stale reporting, browser setup and history checks.
 
 ## Maintenance
 
-A collection agent, kept in a separate private repository, re-checks issuer pages and sends structured
-findings to the [submission intake](docs/agent-submissions.md). The intake opens pull requests: re-verifications
-that only move dates forward, and data changes, which a human reviews before they merge. Neither can push
-to `main`. The agent is not deployed yet. The fetch tooling in this repository treats all seven issuer
-brands as manual-only until their website terms are reviewed. A weekly
-[freshness check](docs/tooling.md#publishing-and-freshness) opens an issue when verified values go
-unchecked for 21 days. Maintenance rules are in the [skill](.claude/skills/card-catalog-maintainer/SKILL.md).
+The private collection agent checks issuer pages. In submit mode it sends findings to the
+[submission intake](docs/agent-submissions.md), which opens a rolling `bot/reverify` PR for unchanged
+terms and separate PRs for changes. A human reviews and merges them.
+
+The weekly [freshness check](docs/tooling.md#publishing-and-freshness) reports verified values more
+than 21 days old. If the issue grows, check for an open `bot/reverify` PR and recent
+[intake runs](https://github.com/WeiqiZhou2002/cardfacts/actions/workflows/agent-submission.yml).
+If no submissions arrived, check the private collector's timer and run mode. Dry runs save findings
+locally. For manual review, run `pnpm --silent plan-run --mode reverify --as-of YYYY-MM-DD --json`
+and check [`manual_due`](docs/tooling.md#plan-contract) under the [maintenance rules](.claude/skills/card-catalog-maintainer/SKILL.md).
 
 ## Using the data
 
@@ -94,5 +96,5 @@ Nothing here is financial advice. Always confirm terms with the issuer before re
 ## 中文简介
 
 CardFacts 是一个开源的美国信用卡数据项目，覆盖个人卡和商业卡的年费、返现/积分倍数和报销类权益。每个数字都引用
-发卡机构的公开条款并记录核实日期；条款改版保留历史版本；未核实的数值不填写。目前有 149 张卡的中英双语网站（已部署在 GitHub Pages）、筛选对比、待复核队列，以及按生效日期／收录版本查看旧内容的历史页面，并提供 JSON API。每次数据变更都会发布一个 `catalog-*` release，目前均为草稿版本；自动收集 agent 尚未部署。设计文档见
+发卡机构的公开条款并记录核实日期；条款改版保留历史版本；未核实的数值不填写。目前有 149 张卡的中英双语网站（已部署在 GitHub Pages）、筛选对比、待复核队列，以及按生效日期／收录版本查看旧内容的历史页面，并提供 JSON API。每次数据变更都会发布一个 `catalog-*` release，目前均为草稿版本。私有采集程序提交核对结果后，由本仓库自动创建 PR，人工审核合并。每周检查只负责报告逾期条款。设计文档见
 [docs/proposal.zh.md](docs/proposal.zh.md)。

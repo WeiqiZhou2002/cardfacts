@@ -5,7 +5,7 @@ import { join, resolve } from "node:path";
 import test from "node:test";
 import { loadCatalog } from "../scripts/lib/catalog.js";
 import { historyErrors } from "../scripts/lib/history.js";
-import { recordRevision, revisionErrors } from "../scripts/lib/revisions.js";
+import { recordRevision, revisionAt, revisionErrors } from "../scripts/lib/revisions.js";
 import {
   applyProductSubmission,
   describeProduct,
@@ -20,6 +20,8 @@ import type { CreditVersion } from "../scripts/lib/types.js";
 const root = resolve(import.meta.dirname, "..");
 const catalog = await loadCatalog(root);
 const card = (id: string) => catalog.cards.find((c) => c.id === id)!;
+// The November examples need the original check dates and the schema 3 network citations.
+const example = (id: string) => revisionAt(catalog.revisions, id, "2026-11-03T23:59:59Z")!.product;
 const now = new Date("2026-11-01T07:00:00Z");
 const hash = "a".repeat(64);
 const gold = (): ProductSubmission => ({
@@ -128,7 +130,7 @@ test("a stated change closes the current version and appends a verified one; unc
     notes: "Unchanged.",
     evidence: "Uber Cash",
   });
-  const { card: next, result } = applyProductSubmission(card("us-amex-gold"), product);
+  const { card: next, result } = applyProductSubmission(example("us-amex-gold"), product);
   const resy = next.credits.find((c) => c.id === "resy")!.versions as CreditVersion[];
   assert.equal(resy.length, 2);
   assert.equal(resy[0]!.effective_to, "2026-12-31");
@@ -159,7 +161,7 @@ test("a stated change closes the current version and appends a verified one; unc
 
 test("changes the data contradicts are not applied and come back as conflict flags", () => {
   const conflicts = (product: ProductSubmission, id = "us-amex-gold") =>
-    applyProductSubmission(card(id), product)
+    applyProductSubmission(example(id), product)
       .result.flags.filter((f) => f.kind === "conflict")
       .map((f) => f.summary);
   const early = gold();
@@ -278,11 +280,11 @@ test("re-verification diffs allow only forward verification and access dates", (
   const product = gold();
   product.changes = [];
   product.verified.push({ target: "/credits/dining", source_id: "us-amex-gold-benefits" });
-  const { card: next } = applyProductSubmission(card("us-amex-gold"), product);
-  const after = catalog.cards.map((c) => (c.id === next.id ? next : c));
-  assert.deepEqual(reverifyDiffErrors(catalog.cards, after), []);
+  const before = example("us-amex-gold");
+  const { card: next } = applyProductSubmission(before, product);
+  assert.deepEqual(reverifyDiffErrors([before], [next]), []);
   assert.deepEqual(
-    reverifySummary(catalog.cards, after).map((e) => [e.label, e.from, e.to]),
+    reverifySummary([before], [next]).map((e) => [e.label, e.from, e.to]),
     [
       ["fees", "2026-10-28", "2026-11-01"],
       ["credits.dining", "2026-10-28", "2026-11-01"],
@@ -290,10 +292,10 @@ test("re-verification diffs allow only forward verification and access dates", (
   );
   const notes = structuredClone(next);
   notes.notes = "Edited.";
-  assert.match(reverifyDiffErrors(catalog.cards, [notes]).join(), /only last_verified/);
+  assert.match(reverifyDiffErrors([before], [notes]).join(), /only last_verified/);
   const backwards = structuredClone(next);
   backwards.fees[0]!.last_verified = "2026-01-01";
-  assert.match(reverifyDiffErrors(catalog.cards, [backwards]).join(), /moved backwards/);
+  assert.match(reverifyDiffErrors([before], [backwards]).join(), /moved backwards/);
 });
 
 const flexTerms = {
@@ -391,12 +393,12 @@ test("a pending network is filled from a new issuer source; matching networks re
   // An unused new source is not added.
   assert.equal(applyProductSubmission(card("us-capital-one-savor"), flex(undefined)).card.sources.length, 1);
 
-  const same = applyProductSubmission(card("us-chase-sapphire-reserve"), csr(["visa"]));
+  const before = example("us-chase-sapphire-reserve");
+  const same = applyProductSubmission(before, csr(["visa"]));
   assert.equal(same.card.networks.last_verified, "2026-11-01");
   assert.deepEqual(same.result.changes, []);
-  const after = catalog.cards.map((c) => (c.id === same.card.id ? same.card : c));
-  assert.deepEqual(reverifyDiffErrors(catalog.cards, after), []);
-  assert.ok(reverifySummary(catalog.cards, after).some((e) => e.label === "networks"));
+  assert.deepEqual(reverifyDiffErrors([before], [same.card]), []);
+  assert.ok(reverifySummary([before], [same.card]).some((e) => e.label === "networks"));
 
   const elsewhere = applyProductSubmission(card("us-chase-sapphire-reserve"), {
     ...csr(["visa"], flexTerms.source_id.replace("capital-one-savor", "chase-sapphire-reserve")),

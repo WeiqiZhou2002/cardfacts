@@ -2,17 +2,20 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import test from "node:test";
-import { loadCatalog } from "../scripts/lib/catalog.js";
+import { loadCatalog, versionGroups } from "../scripts/lib/catalog.js";
 import { FRESHNESS_ISSUE, overdueTerms, runFreshness } from "../scripts/lib/freshness.js";
 import type { Exec } from "../scripts/lib/intake.js";
 import type { Card, Catalog } from "../scripts/lib/types.js";
 
 const root = resolve(import.meta.dirname, "..");
 const catalog = await loadCatalog(root);
-const latest = catalog.cards
-  .flatMap((c) => [c.networks.last_verified, ...c.fees.map((v) => v.last_verified)])
-  .sort()
-  .at(-1)!;
+// A real re-verification can leave other cards weeks behind. Give the test its own check dates.
+for (const card of catalog.cards) {
+  card.networks.last_verified = "2026-11-01";
+  for (const { versions } of versionGroups(card)) for (const v of versions) v.last_verified = "2026-11-01";
+}
+const onBoundary = "2026-11-22";
+const pastWindow = "2026-11-23";
 
 function withCard(id: string, edit: (card: Card) => void): Catalog {
   const cards = structuredClone(catalog.cards);
@@ -21,10 +24,10 @@ function withCard(id: string, edit: (card: Card) => void): Catalog {
 }
 
 test("only verified values in effect or scheduled count, and only past the window", () => {
-  assert.deepEqual(overdueTerms(catalog, 21, latest), []);
-  const late = overdueTerms(catalog, 21, "2027-01-31");
+  assert.deepEqual(overdueTerms(catalog, 21, onBoundary), []);
+  const late = overdueTerms(catalog, 21, pastWindow);
   assert.ok(late.length > 100);
-  assert.ok(late.every((r) => r.age_days > 21));
+  assert.ok(late.every((r) => r.age_days === 22));
   assert.ok(late.some((r) => r.product === "us-amex-gold" && r.target === "fees"));
   assert.ok(late.some((r) => r.target === "networks"));
 
@@ -44,10 +47,10 @@ test("only verified values in effect or scheduled count, and only past the windo
     card.networks = { ...card.networks, status: "verified", last_verified: "2026-01-01" };
   });
   assert.deepEqual(
-    overdueTerms(edited, 21, latest).map((r) => [r.product, r.target, r.last_verified]),
+    overdueTerms(edited, 21, onBoundary).map((r) => [r.product, r.target, r.last_verified]),
     [["us-amex-gold", "networks", "2026-01-01"]],
   );
-  assert.throws(() => overdueTerms(catalog, 0, latest), /positive/);
+  assert.throws(() => overdueTerms(catalog, 0, onBoundary), /positive/);
 });
 
 function fakeGh(openIssues: { number: number; title: string; url: string }[]) {
@@ -69,8 +72,9 @@ const open = [{ number: 7, title: FRESHNESS_ISSUE, url: "https://github.com/o/r/
 
 test("the weekly check opens one issue, refreshes it, and closes it once current", async () => {
   const created = fakeGh([]);
-  assert.deepEqual(await runFreshness({ root, catalog, exec: created.exec, days: 21, asOf: "2027-01-31" }), {
-    overdue: overdueTerms(catalog, 21, "2027-01-31").length,
+  const overdue = overdueTerms(catalog, 21, pastWindow).length;
+  assert.deepEqual(await runFreshness({ root, catalog, exec: created.exec, days: 21, asOf: pastWindow }), {
+    overdue,
     issue: "https://github.com/o/r/issues/9",
     action: "created",
   });
@@ -79,21 +83,31 @@ test("the weekly check opens one issue, refreshes it, and closes it once current
   assert.match(created.bodies[0]!, /more than 21 days ago/);
 
   const updated = fakeGh(open);
-  const result = await runFreshness({ root, catalog, exec: updated.exec, days: 21, asOf: "2027-01-31" });
+  const partial = withCard("us-amex-gold", (card) => {
+    card.fees[0]!.last_verified = pastWindow;
+  });
+  const result = await runFreshness({
+    root,
+    catalog: partial,
+    exec: updated.exec,
+    days: 21,
+    asOf: pastWindow,
+  });
   assert.equal(result.action, "updated");
+  assert.equal(result.overdue, overdue - 1);
   assert.ok(updated.calls.some((c) => c.slice(1, 4).join(" ") === "issue edit 7"));
   assert.ok(!updated.calls.some((c) => c[2] === "create"));
 
   const closed = fakeGh(open);
   assert.equal(
-    (await runFreshness({ root, catalog, exec: closed.exec, days: 21, asOf: latest })).action,
+    (await runFreshness({ root, catalog, exec: closed.exec, days: 21, asOf: onBoundary })).action,
     "closed",
   );
   assert.ok(closed.calls.some((c) => c.slice(1, 4).join(" ") === "issue close 7"));
 
   const quiet = fakeGh([]);
   assert.equal(
-    (await runFreshness({ root, catalog, exec: quiet.exec, days: 21, asOf: latest })).action,
+    (await runFreshness({ root, catalog, exec: quiet.exec, days: 21, asOf: onBoundary })).action,
     "none",
   );
   assert.equal(quiet.calls.length, 1);

@@ -418,6 +418,7 @@ export function listSources(catalog: Catalog): SourceRecord[] {
             for (const [key, item] of Object.entries(value)) leaves(item, `${path}/${key}`);
           else fields.push({ product: card.id, path });
         }
+        if (card.networks.source === source.id) leaves(card.networks.values, "/networks/values");
         for (const group of versionGroups(card))
           group.versions.forEach((v, index) => {
             if (v.source === source.id)

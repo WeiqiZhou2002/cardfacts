@@ -1,6 +1,6 @@
 import { listSources, versionGroups } from "../catalog.js";
 import { compare, isDate } from "../primitives.js";
-import type { Catalog } from "../types.js";
+import type { Catalog, Version } from "../types.js";
 import type { FetchState } from "../fetch-source.js";
 import { object } from "./state.js";
 
@@ -55,16 +55,17 @@ export async function planRun(
   // Weekly re-verification: a version checked exactly seven days ago is due again, and
   // ended versions are skipped because re-verification never updates them.
   const stale = new Set<string>();
-  if (mode === "reverify")
-    for (const card of catalog.cards)
+  if (mode === "reverify") {
+    const cutoff = Date.parse(asOf) - 7 * 86_400_000;
+    const needsCheck = (value: Pick<Version, "status" | "last_verified">) =>
+      value.status === "verified" && Date.parse(value.last_verified) <= cutoff;
+    for (const card of catalog.cards) {
+      if (needsCheck(card.networks)) stale.add(card.networks.source);
       for (const group of versionGroups(card))
         for (const v of group.versions)
-          if (
-            v.status === "verified" &&
-            (v.effective_to === null || v.effective_to >= asOf) &&
-            Date.parse(asOf) - Date.parse(v.last_verified) >= 7 * 86400000
-          )
-            stale.add(v.source);
+          if (needsCheck(v) && (v.effective_to === null || v.effective_to >= asOf)) stale.add(v.source);
+    }
+  }
   const due: (QueueEntry & { manual: boolean; checkedAt: number })[] = [];
   for (const source of listSources(catalog)) {
     const state = await options.readState(source.url);

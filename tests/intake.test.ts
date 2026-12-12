@@ -3,9 +3,10 @@ import { cp, mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import test from "node:test";
+import { loadCatalog } from "../scripts/lib/catalog.js";
 import { runIntake } from "../scripts/lib/intake.js";
 import type { Exec } from "../scripts/lib/intake.js";
-import { SubmissionError } from "../scripts/lib/submissions.js";
+import { addDays, SubmissionError } from "../scripts/lib/submissions.js";
 import type { ProductSubmission, Submission } from "../scripts/lib/submissions.js";
 
 const root = resolve(import.meta.dirname, "..");
@@ -211,11 +212,17 @@ test("unchanged findings form one re-verification pull request, skipping product
       changes: [],
       flags: [],
     };
+    // The fixture must be newer than the fee even after a real re-verification lands.
+    const base = (await loadCatalog(dir)).cards.find((c) => c.id === platinum.product_id)!;
+    const day = addDays(base.fees.at(-1)!.last_verified, 7);
+    const input = structuredClone(submission(gold, platinum));
+    input.checked_at = `${day}T06:10:00Z`;
+    for (const p of input.products) for (const s of p.sources) s.fetched_at = `${day}T06:05:00Z`;
     const report = await runIntake({
       root: dir,
-      submission: submission(gold, platinum),
+      submission: input,
       exec,
-      now,
+      now: () => new Date(input.checked_at),
       automergeReverify: true,
     });
     assert.deepEqual(report.reverify_skipped, [
@@ -234,7 +241,7 @@ test("unchanged findings form one re-verification pull request, skipping product
     assert.ok(calls.some((c) => c.join(" ") === "pnpm --silent check-reverify-diff --base-ref origin/main"));
     assert.ok(calls.some((c) => c.join(" ").startsWith("git push --force-with-lease=bot/reverify: origin")));
     const create = calls.find((c) => c[0] === "gh" && c[1] === "pr" && c[2] === "create")!;
-    assert.match(create[create.indexOf("--title") + 1]!, /^Re-verify 1 version \(checked 2026-11-01\)$/);
+    assert.equal(create[create.indexOf("--title") + 1], `Re-verify 1 version (checked ${day})`);
     assert.ok(create.includes("automerge"));
     assert.ok(!calls.some((c) => c[1] === "workflow"));
   }));
