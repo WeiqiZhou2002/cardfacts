@@ -141,8 +141,10 @@ test("manual-only sources are listed only when eligible and never consume the au
 test("reverify includes current verified versions checked at least seven days ago", async () =>
   fixture(async (directory) => {
     const c = automated();
-    for (const card of c.cards)
+    for (const card of c.cards) {
+      card.networks.last_verified = "2026-11-04";
       for (const group of versionGroups(card)) for (const v of group.versions) v.last_verified = "2026-11-04";
+    }
     const gold = c.cards.find((c) => c.id === "us-amex-gold")!,
       vx = c.cards.find((c) => c.id === "us-capital-one-venture-x")!,
       csr = c.cards.find((c) => c.id === "us-chase-sapphire-reserve")!;
@@ -166,6 +168,27 @@ test("reverify includes current verified versions checked at least seven days ag
     assert.equal(manual.queue.length, 0);
     assert.equal(manual.deferred, 0);
     assert.equal(manual.manual_due.length, result.queue.length);
+  }));
+
+test("a verified network alone can put its issuer document on the manual list", async () =>
+  fixture(async (directory) => {
+    const card = structuredClone(catalog.cards.find((c) => c.id === "us-capital-one-venture")!);
+    const c = { ...catalog, cards: [card] };
+    const settings = { ...options(directory), mode: "reverify" as const, maxSources: 0 };
+    for (const group of versionGroups(card)) for (const v of group.versions) v.last_verified = asOf;
+    card.networks.last_verified = "2026-11-03";
+    const plan = await planRun(c, settings);
+    assert.deepEqual(plan.queue, []);
+    assert.deepEqual(
+      plan.manual_due.map((e) => e.source_id),
+      [card.networks.source],
+    );
+    const source = listSources(c).find((s) => s.id === card.networks.source)!;
+    assert.ok(source.fields.some((f) => f.path === "/networks/values/0"));
+
+    card.networks.status = "to_verify";
+    card.networks.values = [];
+    assert.deepEqual((await planRun(c, settings)).manual_due, []);
   }));
 
 test("plans reject invalid dates, budgets, modes, unknown products and unsafe or forged queue entries", async () =>
